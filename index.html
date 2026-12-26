@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wetter – Wien &amp; Mörbisch</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f6f8;
+            margin: 0;
+            padding: 16px;
+            color: #111;
+        }
+        .wrap {
+            max-width: 480px;
+            margin: 0 auto;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+        h1 {
+            margin: 0;
+            font-size: 24px;
+        }
+        .refresh-btn {
+            background: #0078d4;
+            color: #fff;
+            border: 0;
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .refresh-btn:active { background: #005a9e; }
+        .refresh-btn:disabled { opacity: 0.6; }
+        .card {
+            background: #fff;
+            border-radius: 14px;
+            padding: 18px;
+            margin-bottom: 14px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+        }
+        .city-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #eef1f5;
+            padding-bottom: 12px;
+            margin-bottom: 12px;
+        }
+        .city-name {
+            font-size: 22px;
+            font-weight: 700;
+        }
+        .temp-now {
+            font-size: 36px;
+            font-weight: 800;
+            color: #0078d4;
+        }
+        .desc-now {
+            font-size: 16px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 4px;
+        }
+        .meta {
+            font-size: 14px;
+            color: #555;
+        }
+        .forecast {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .day-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 16px;
+            padding: 6px 0;
+            border-bottom: 1px dashed #eef1f5;
+        }
+        .day-row:last-child { border-bottom: 0; }
+        .day-name { font-weight: 700; width: 72px; }
+        .day-icon { flex: 1; text-align: center; font-size: 15px; color: #333; }
+        .day-temp { font-weight: 700; text-align: right; white-space: nowrap; }
+        .updated {
+            text-align: center;
+            font-size: 13px;
+            color: #666;
+            margin-top: 6px;
+        }
+        .error {
+            color: #b91c1c;
+            font-weight: 700;
+            font-size: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="wrap">
+    <div class="header">
+        <h1>Wetter</h1>
+        <button id="refreshBtn" class="refresh-btn" type="button" onclick="ladeAlle()">
+            ↻ Aktualisieren
+        </button>
+    </div>
+
+    <div id="content">
+        <div class="card">Lade aktuelle Wetterdaten...</div>
+    </div>
+
+    <div id="updated" class="updated"></div>
+</div>
+
+<script>
+    const ORTE = [
+        { name: "Wien", lat: 48.2082, lon: 16.3738 },
+        { name: "Mörbisch am See", lat: 47.7525, lon: 16.6669 }
+    ];
+
+    const WOCHENTAGE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
+    function wetterText(code) {
+        if (code === 0) return "☀️ Klar";
+        if (code === 1 || code === 2) return "🌤️ Leicht bewölkt";
+        if (code === 3) return "☁️ Bedeckt";
+        if (code === 45 || code === 48) return "🌫️ Nebel";
+        if (code >= 51 && code <= 57) return "🌦️ Nieselregen";
+        if (code >= 61 && code <= 67) return "🌧️ Regen";
+        if (code >= 71 && code <= 77) return "❄️ Schnee";
+        if (code >= 80 && code <= 82) return "🌧️ Schauer";
+        if (code >= 85 && code <= 86) return "🌨️ Schneeschauer";
+        if (code >= 95) return "⛈️ Gewitter";
+        return "🌡️ Wechselhaft";
+    }
+
+    async function ladeOrt(ort) {
+        const url =
+            `https://api.open-meteo.com/v1/forecast` +
+            `?latitude=${ort.lat}&longitude=${ort.lon}` +
+            `&current=temperature_2m,weather_code,wind_speed_10m` +
+            `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+            `&timezone=Europe%2FVienna&forecast_days=5`;
+
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        const tempNow = Math.round(data.current.temperature_2m);
+        const windNow = Math.round(data.current.wind_speed_10m);
+        const descNow = wetterText(data.current.weather_code);
+
+        let tageHtml = "";
+        for (let i = 0; i < data.daily.time.length; i++) {
+            const datumStr = data.daily.time[i];
+            const d = new Date(datumStr + "T12:00:00");
+            const label = i === 0 ? "Heute" : `${WOCHENTAGE[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`;
+            const min = Math.round(data.daily.temperature_2m_min[i]);
+            const max = Math.round(data.daily.temperature_2m_max[i]);
+            const regen = data.daily.precipitation_probability_max[i] ?? 0;
+            const icon = wetterText(data.daily.weather_code[i]);
+
+            tageHtml += `
+                <div class="day-row">
+                    <span class="day-name">${label}</span>
+                    <span class="day-icon">${icon} · ${regen}%</span>
+                    <span class="day-temp">${min}° / ${max}°</span>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="card">
+                <div class="city-row">
+                    <div>
+                        <div class="city-name">${ort.name}</div>
+                        <div class="desc-now">${descNow}</div>
+                        <div class="meta">Wind: ${windNow} km/h</div>
+                    </div>
+                    <div class="temp-now">${tempNow}°C</div>
+                </div>
+                <div class="forecast">${tageHtml}</div>
+            </div>
+        `;
+    }
+
+    async function ladeAlle() {
+        const btn = document.getElementById("refreshBtn");
+        const content = document.getElementById("content");
+        const updated = document.getElementById("updated");
+
+        btn.disabled = true;
+        btn.textContent = "Lade...";
+
+        try {
+            const karten = await Promise.all(ORTE.map(ladeOrt));
+            content.innerHTML = karten.join("");
+            const jetzt = new Date();
+            updated.textContent =
+                "Zuletzt aktualisiert: " +
+                jetzt.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) +
+                " Uhr";
+        } catch (err) {
+            content.innerHTML = `<div class="card error">Fehler beim Laden: ${err.message}</div>`;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "↻ Aktualisieren";
+        }
+    }
+
+    // Automatisch beim Öffnen laden
+    ladeAlle();
+</script>
+
+</body>
+</html>
